@@ -1,0 +1,10 @@
+# Cloned sources (scripts/build.sh fetches them)
+/src/
+# Build output, the runnable game folder and SteamCMD
+/build/
+/run/
+/tools/
+# SwiftPM
+/launcher/.build/
+/launcher/.swiftpm/
+.DS_Store
