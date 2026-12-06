@@ -50,4 +50,10 @@ Each release lists the exact versions it was built from.
 This project isn't affiliated with or endorsed by Valve or Gearbox Software. Half-Life,
 Opposing Force and Blue Shift are their trademarks, and you need your own copies from Steam.
 
-Want to build it yourself or make a release? See [docs/development.md](docs/development.md).
+## Contributing and license
+
+Found a bug or want to help? See [CONTRIBUTING.md](CONTRIBUTING.md). To build it yourself or
+make a release, see [docs/development.md](docs/development.md).
+
+The launcher is released under the [MIT License](LICENSE). The engine, game code and SDL
+bundled in the app keep their own licenses.
