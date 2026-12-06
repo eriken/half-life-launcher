@@ -66,6 +66,11 @@ jobs:
           # Build the audio codecs from the engine's own sources instead of
           # linking whatever Homebrew has, so only SDL3 needs bundling.
           HL_ENGINE_CONFIGURE_ARGS: --enable-bundled-deps
+          # The engine and game code produce hundreds of compiler warnings (mostly
+          # sprintf deprecations in 1990s SDK code). They're upstream's to fix, and
+          # hide real errors in the log, so turn them off here.
+          CFLAGS: -w
+          CXXFLAGS: -w
         run: scripts/build.sh engine master opfor bshift
 
       - name: Record source versions
