@@ -6,6 +6,9 @@
 #   engine  = (re)build the engine. Built automatically when missing.
 #   branch  = hlsdk-portable branch: master (Half-Life), bshift, opfor
 # Output: build/engine and build/games/<game folder>
+# Environment:
+#   HL_ENGINE_CONFIGURE_ARGS  Extra arguments for the engine's ./waf configure,
+#                             such as --enable-bundled-deps for release builds.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,7 +38,8 @@ if [ "$BUILD_ENGINE" = 1 ]; then
 	echo "==> Building engine"
 	(
 		cd "$SRC/xash3d-fwgs"
-		./waf configure -T release -3 --sdl-use-pkgconfig
+		# shellcheck disable=SC2086 # word splitting intended
+		./waf configure -T release -3 --sdl-use-pkgconfig ${HL_ENGINE_CONFIGURE_ARGS:-}
 		./waf build -j"$JOBS"
 		./waf install --destdir="$ROOT/build/engine"
 	)

@@ -22,8 +22,10 @@ struct LauncherApp: App {
 				Button("Refresh") { model.refresh() }
 					.keyboardShortcut("r")
 				// Kept in the menu bar only, for when the engine itself is updated.
-				Button("Rebuild Engine") { model.rebuildEngine() }
-					.disabled(model.isBuilding || model.projectRoot == nil)
+				if !model.isSelfContained {
+					Button("Rebuild Engine") { model.rebuildEngine() }
+						.disabled(model.isBuilding || model.projectRoot == nil)
+				}
 			}
 		}
 

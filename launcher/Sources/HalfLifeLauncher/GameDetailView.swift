@@ -139,8 +139,11 @@ struct GameDetailView: View {
 					detail: buildDetail,
 					done: status.isBuilt
 				) {
-					Button(status.gameBuilt ? "Rebuild" : "Build") { model.build(game) }
-						.disabled(model.isBuilding || model.projectRoot == nil)
+					// The self-contained app ships the engine and game code prebuilt.
+					if !model.isSelfContained {
+						Button(status.gameBuilt ? "Rebuild" : "Build") { model.build(game) }
+							.disabled(model.isBuilding || model.projectRoot == nil)
+					}
 				}
 			}
 		}
@@ -148,6 +151,10 @@ struct GameDetailView: View {
 	}
 
 	private var buildDetail: String {
+		if model.isSelfContained {
+			return status.isBuilt ? "Xash3D FWGS and \(game.title) code are included with the app."
+				: "Missing from the app. Download it again."
+		}
 		if model.buildLabel == game.title { return "Building…" }
 		if status.isBuilt { return "Xash3D FWGS and \(game.title) code are built for this Mac." }
 		if status.engineBuilt { return "Compiles \(game.title) from hlsdk-portable (\(game.sdkBranch))." }

@@ -18,10 +18,18 @@ struct SettingsView: View {
 					}
 				}
 			}
-			LabeledContent("Project folder") {
-				Text(model.projectRoot?.displayPath ?? "Not found")
-					.textSelection(.enabled)
-					.foregroundStyle(model.projectRoot == nil ? .red : .primary)
+			if let paths = model.paths, paths.isSelfContained {
+				LabeledContent("Saves and settings") {
+					Text(paths.run.displayPath)
+						.textSelection(.enabled)
+						.truncationMode(.middle)
+				}
+			} else {
+				LabeledContent("Project folder") {
+					Text(model.projectRoot?.displayPath ?? "Not found")
+						.textSelection(.enabled)
+						.foregroundStyle(model.projectRoot == nil ? .red : .primary)
+				}
 			}
 		}
 		.formStyle(.grouped)

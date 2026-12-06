@@ -7,6 +7,54 @@ extension URL {
 	var displayPath: String { (path as NSString).abbreviatingWithTildeInPath }
 }
 
+/// Where the launcher finds its scripts, engine and game code, and where the
+/// game keeps saves and settings.
+struct Paths {
+	let scripts: URL
+	let engine: URL
+	let games: URL
+	/// Writable folder the game runs from (saves, configs).
+	let run: URL
+	/// SteamCMD install.
+	let tools: URL
+	/// Working folder for scripts.
+	let support: URL
+	let isSelfContained: Bool
+
+	/// Development build: everything lives in the repo checkout.
+	init(projectRoot root: URL) {
+		scripts = root.appendingPathComponent("scripts")
+		engine = root.appendingPathComponent("build/engine")
+		games = root.appendingPathComponent("build/games")
+		run = root.appendingPathComponent("run")
+		tools = root.appendingPathComponent("tools")
+		support = root
+		isSelfContained = false
+	}
+
+	private init(resources: URL, support: URL) {
+		scripts = resources.appendingPathComponent("scripts")
+		engine = resources.appendingPathComponent("engine")
+		games = resources.appendingPathComponent("games")
+		run = support.appendingPathComponent("run")
+		tools = support.appendingPathComponent("tools")
+		self.support = support
+		isSelfContained = true
+	}
+
+	/// The release app ships scripts, engine and game code in Contents/Resources,
+	/// and keeps runtime data in ~/Library/Application Support/Half-Life Launcher.
+	static func selfContained() -> Paths? {
+		guard let resources = Bundle.main.resourceURL,
+		      FileManager.default.isExecutableFile(atPath: resources.appendingPathComponent("engine/xash3d").path)
+		else { return nil }
+		let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+			.appendingPathComponent("Half-Life Launcher")
+		try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
+		return Paths(resources: resources, support: support)
+	}
+}
+
 /// Owns paths, on-disk status and the scripts the launcher runs.
 @MainActor
 @Observable
@@ -27,7 +75,12 @@ final class LauncherModel {
 	var assetsDirectory: URL {
 		didSet { UserDefaults.standard.set(assetsDirectory.path, forKey: Keys.assetsDirectory); refresh() }
 	}
+	/// The repo checkout, when running a development build. Nil in the self-contained app.
 	let projectRoot: URL?
+	/// Where scripts, the engine, game code and runtime data live.
+	let paths: Paths?
+	/// True for the self-contained app: engine and game code ship prebuilt in the bundle.
+	var isSelfContained: Bool { paths?.isSelfContained ?? false }
 
 	private var buildProcess: Process?
 	private var gameProcess: Process?
@@ -42,7 +95,13 @@ final class LauncherModel {
 		.appendingPathComponent("Downloads/half-life-steam")
 
 	init() {
-		projectRoot = Self.locateProjectRoot()
+		if let bundled = Paths.selfContained() {
+			paths = bundled
+			projectRoot = nil
+		} else {
+			projectRoot = Self.locateProjectRoot()
+			paths = projectRoot.map(Paths.init(projectRoot:))
+		}
 		if let saved = UserDefaults.standard.string(forKey: Keys.assetsDirectory) {
 			assetsDirectory = URL(fileURLWithPath: saved)
 		} else {
@@ -70,8 +129,8 @@ final class LauncherModel {
 		let fm = FileManager.default
 		let base = assetsDirectory.appendingPathComponent("\(Game.baseGameID)/liblist.gam").path
 		let baseInstalled = fm.fileExists(atPath: base)
-		let engineBuilt = projectRoot.map {
-			fm.isExecutableFile(atPath: $0.appendingPathComponent("build/engine/xash3d").path)
+		let engineBuilt = paths.map {
+			fm.isExecutableFile(atPath: $0.engine.appendingPathComponent("xash3d").path)
 		} ?? false
 
 		var result: [String: GameStatus] = [:]
@@ -81,8 +140,8 @@ final class LauncherModel {
 			status.assetsInstalled = fm.fileExists(
 				atPath: assetsDirectory.appendingPathComponent("\(game.id)/liblist.gam").path)
 			status.engineBuilt = engineBuilt
-			if let root = projectRoot {
-				let gameDir = root.appendingPathComponent("build/games/\(game.id)")
+			if let paths {
+				let gameDir = paths.games.appendingPathComponent(game.id)
 				status.gameBuilt = Self.containsDylib(gameDir.appendingPathComponent("dlls"))
 					&& Self.containsDylib(gameDir.appendingPathComponent("cl_dlls"))
 			}
@@ -102,9 +161,13 @@ final class LauncherModel {
 	/// code are typed into SteamCMD itself and never pass through the launcher.
 	func download(_ game: Game) {
 		guard let script = scriptURL("download-assets.sh") else { return }
+		var exports = "export HL_ASSETS_DIR=\(Self.shellQuote(assetsDirectory.path))"
+		if let paths, paths.isSelfContained {
+			exports += "\nexport HL_TOOLS_DIR=\(Self.shellQuote(paths.tools.path))"
+		}
 		let command = """
 		#!/bin/bash
-		export HL_ASSETS_DIR=\(Self.shellQuote(assetsDirectory.path))
+		\(exports)
 		\(Self.shellQuote(script.path)) \(game.steamAppID)
 		echo
 		echo "You can close this window and return to the launcher."
@@ -130,7 +193,7 @@ final class LauncherModel {
 	}
 
 	private func runBuild(label: String, arguments: [String]) {
-		guard !isBuilding, let script = scriptURL("build.sh") else { return }
+		guard !isBuilding, !isSelfContained, let script = scriptURL("build.sh") else { return }
 		appendLog("==> Building \(label)\n")
 		do {
 			buildProcess = try runScript(script, arguments: arguments) { [weak self] status in
@@ -188,11 +251,11 @@ final class LauncherModel {
 	// MARK: - Process plumbing
 
 	private func scriptURL(_ name: String) -> URL? {
-		guard let root = projectRoot else {
+		guard let paths else {
 			lastError = "Couldn't find the project folder (the one containing scripts/)."
 			return nil
 		}
-		return root.appendingPathComponent("scripts/\(name)")
+		return paths.scripts.appendingPathComponent(name)
 	}
 
 	private func runScript(_ script: URL, arguments: [String],
@@ -200,7 +263,7 @@ final class LauncherModel {
 		let process = Process()
 		process.executableURL = URL(fileURLWithPath: "/bin/bash")
 		process.arguments = [script.path] + arguments
-		process.currentDirectoryURL = projectRoot
+		process.currentDirectoryURL = projectRoot ?? paths?.support
 
 		// Apps started from Finder get a minimal PATH; the build needs Homebrew's tools.
 		var env = ProcessInfo.processInfo.environment
@@ -208,6 +271,12 @@ final class LauncherModel {
 		env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + path
 		env["HL_ASSETS_DIR"] = assetsDirectory.path
 		env["HL_DISPLAY_MODE"] = displayMode.rawValue
+		if let paths, paths.isSelfContained {
+			env["HL_ENGINE_DIR"] = paths.engine.path
+			env["HL_GAMES_DIR"] = paths.games.path
+			env["HL_RUN_DIR"] = paths.run.path
+			env["HL_TOOLS_DIR"] = paths.tools.path
+		}
 		env["NOCOLOR"] = "1"
 		process.environment = env
 

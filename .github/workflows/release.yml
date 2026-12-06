@@ -1,0 +1,180 @@
+# Builds the self-contained launcher, signs and notarizes it, and attaches the
+# disk image to a GitHub release.
+#
+# Push a tag like v1.0 to publish a release. Run it by hand (Actions tab →
+# Release → Run workflow) to get the disk image as a build artifact only.
+# Without the signing secrets it still builds, unsigned, so the workflow can
+# be tested before they are set up. See README.md for the secrets.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # Everything bundled into the app is built for this macOS or newer.
+  MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      SIGNING: ${{ secrets.DEVELOPER_ID_P12_BASE64 != '' }}
+      NOTARIZING: ${{ secrets.APPLE_API_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "HL_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "HL_VERSION=0.0.0-dev.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
+          fi
+
+      # Homebrew's SDL3 is built for the runner's macOS, too new for older Macs.
+      # Build the latest SDL3 release from source for MACOSX_DEPLOYMENT_TARGET.
+      - name: Build SDL3
+        run: |
+          brew list pkg-config >/dev/null 2>&1 || brew install pkg-config
+          SDL_TAG="$(git ls-remote --tags --refs https://github.com/libsdl-org/SDL.git 'release-3.*' \
+            | awk -F/ '{ print $3 }' | grep -E '^release-3\.[0-9]+\.[0-9]+$' | sort -V | tail -1)"
+          echo "SDL_TAG=$SDL_TAG" >> "$GITHUB_ENV"
+          git clone --depth 1 --branch "$SDL_TAG" https://github.com/libsdl-org/SDL.git "$RUNNER_TEMP/SDL"
+          cmake -S "$RUNNER_TEMP/SDL" -B "$RUNNER_TEMP/SDL/build" \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOSX_DEPLOYMENT_TARGET" \
+            -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/deps" \
+            -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF
+          cmake --build "$RUNNER_TEMP/SDL/build" -j"$(sysctl -n hw.ncpu)"
+          cmake --install "$RUNNER_TEMP/SDL/build"
+          echo "PKG_CONFIG_PATH=$RUNNER_TEMP/deps/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "HL_DEPS_LIB=$RUNNER_TEMP/deps/lib" >> "$GITHUB_ENV"
+
+      - name: Build engine and game code
+        env:
+          # Build the audio codecs from the engine's own sources instead of
+          # linking whatever Homebrew has, so only SDL3 needs bundling.
+          HL_ENGINE_CONFIGURE_ARGS: --enable-bundled-deps
+        run: scripts/build.sh engine master opfor bshift
+
+      - name: Record source versions
+        run: |
+          {
+            echo "Built from:"
+            echo "- Xash3D FWGS \`$(git -C src/xash3d-fwgs rev-parse --short HEAD)\` (https://github.com/FWGS/xash3d-fwgs)"
+            echo "- hlsdk-portable: master \`$(git -C src/hlsdk-portable rev-parse --short origin/master)\`, opfor \`$(git -C src/hlsdk-portable rev-parse --short origin/opfor)\`, bshift \`$(git -C src/hlsdk-portable rev-parse --short origin/bshift)\` (https://github.com/FWGS/hlsdk-portable)"
+            echo "- SDL \`$SDL_TAG\` (https://github.com/libsdl-org/SDL)"
+          } > "$RUNNER_TEMP/sources.md"
+          cat "$RUNNER_TEMP/sources.md"
+
+      - name: Import signing certificate
+        if: env.SIGNING == 'true'
+        env:
+          P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+        run: |
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/cert.p12" -k "$KEYCHAIN" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          rm "$RUNNER_TEMP/cert.p12"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" \
+            | awk -F'"' '/Developer ID Application/ { print $2; exit }')"
+          [ -n "$IDENTITY" ] || { echo "No Developer ID Application identity in the certificate" >&2; exit 1; }
+          echo "SIGN_IDENTITY=$IDENTITY" >> "$GITHUB_ENV"
+
+      - name: Build app
+        run: scripts/make-launcher-app.sh --self-contained
+
+      - name: Write notarization key
+        if: env.SIGNING == 'true' && env.NOTARIZING == 'true'
+        env:
+          API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          printf '%s\n' "$API_KEY" > "$RUNNER_TEMP/notary.p8"
+          echo "NOTARY_KEY=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+
+      - name: Notarize app
+        if: env.SIGNING == 'true' && env.NOTARIZING == 'true'
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          ditto -c -k --keepParent "build/Half-Life Launcher.app" "$RUNNER_TEMP/app.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/app.zip" \
+            --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 30m \
+            --output-format json | tee "$RUNNER_TEMP/notary-app.json"
+          STATUS="$(plutil -extract status raw "$RUNNER_TEMP/notary-app.json")"
+          if [ "$STATUS" != Accepted ]; then
+            ID="$(plutil -extract id raw "$RUNNER_TEMP/notary-app.json")"
+            xcrun notarytool log "$ID" --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER"
+            exit 1
+          fi
+          xcrun stapler staple "build/Half-Life Launcher.app"
+
+      - name: Build disk image
+        run: scripts/make-dmg.sh "build/Half-Life-Launcher-$HL_VERSION.dmg"
+
+      - name: Notarize disk image
+        if: env.SIGNING == 'true' && env.NOTARIZING == 'true'
+        env:
+          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          DMG="build/Half-Life-Launcher-$HL_VERSION.dmg"
+          xcrun notarytool submit "$DMG" \
+            --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 30m \
+            --output-format json | tee "$RUNNER_TEMP/notary-dmg.json"
+          STATUS="$(plutil -extract status raw "$RUNNER_TEMP/notary-dmg.json")"
+          if [ "$STATUS" != Accepted ]; then
+            ID="$(plutil -extract id raw "$RUNNER_TEMP/notary-dmg.json")"
+            xcrun notarytool log "$ID" --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER"
+            exit 1
+          fi
+          xcrun stapler staple "$DMG"
+          spctl --assess --type open --context context:primary-signature -v "$DMG"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Half-Life-Launcher-${{ env.HL_VERSION }}
+          path: build/Half-Life-Launcher-${{ env.HL_VERSION }}.dmg
+          if-no-files-found: error
+
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$SIGNING" != true ] || [ "$NOTARIZING" != true ]; then
+            echo "Refusing to publish an unsigned or unnotarized release; set the signing secrets." >&2
+            exit 1
+          fi
+          {
+            cat "$RUNNER_TEMP/sources.md"
+            echo
+            echo "Apple Silicon, macOS $MACOSX_DEPLOYMENT_TARGET or later. Game files are not included: the launcher downloads them from Steam with your own account."
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "build/Half-Life-Launcher-$HL_VERSION.dmg" \
+            --title "Half-Life Launcher $HL_VERSION" --notes-file "$RUNNER_TEMP/notes.md" --generate-notes
+
+      - name: Clean up keychain
+        if: always() && env.SIGNING == 'true'
+        run: |
+          security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+          rm -f "$RUNNER_TEMP/notary.p8"

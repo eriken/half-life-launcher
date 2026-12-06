@@ -8,10 +8,13 @@
 # Usage: scripts/download-assets.sh [app_id...]
 #   Default: 70 130. Half-Life (70) is always included.
 #   Steam username comes from $STEAM_USER or a prompt.
+#   SteamCMD is downloaded from Valve on first use, into tools/ or
+#   $HL_TOOLS_DIR if set.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-STEAMCMD="$ROOT/tools/steamcmd/steamcmd.sh"
+TOOLS_DIR="${HL_TOOLS_DIR:-$ROOT/tools}"
+STEAMCMD="$TOOLS_DIR/steamcmd/steamcmd.sh"
 ASSETS_DIR="${HL_ASSETS_DIR:-$HOME/Downloads/half-life-steam}"
 
 # Steam app ids. Half-Life's base content is required by every GoldSrc game.
@@ -21,8 +24,10 @@ for app in "${@:-130}"; do
 done
 
 if [ ! -x "$STEAMCMD" ]; then
-	echo "SteamCMD not found at $STEAMCMD" >&2
-	exit 1
+	echo "==> Downloading SteamCMD from Valve"
+	mkdir -p "$TOOLS_DIR/steamcmd"
+	curl -fsSL https://steamcdn-a.akamaihd.net/client/installer/steamcmd_osx.tar.gz \
+		| tar -xz -C "$TOOLS_DIR/steamcmd"
 fi
 
 USERNAME="${STEAM_USER:-}"
