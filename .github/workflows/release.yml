@@ -112,42 +112,26 @@ jobs:
 
       - name: Notarize app
         if: env.SIGNING == 'true' && env.NOTARIZING == 'true'
+        timeout-minutes: 25
         env:
-          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
           ditto -c -k --keepParent "build/Half-Life Launcher.app" "$RUNNER_TEMP/app.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/app.zip" \
-            --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 30m \
-            --output-format json | tee "$RUNNER_TEMP/notary-app.json"
-          STATUS="$(plutil -extract status raw "$RUNNER_TEMP/notary-app.json")"
-          if [ "$STATUS" != Accepted ]; then
-            ID="$(plutil -extract id raw "$RUNNER_TEMP/notary-app.json")"
-            xcrun notarytool log "$ID" --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER"
-            exit 1
-          fi
-          xcrun stapler staple "build/Half-Life Launcher.app"
+          scripts/notarize.sh "$RUNNER_TEMP/app.zip" "build/Half-Life Launcher.app"
 
       - name: Build disk image
         run: scripts/make-dmg.sh "build/Half-Life-Launcher-$HL_VERSION.dmg"
 
       - name: Notarize disk image
         if: env.SIGNING == 'true' && env.NOTARIZING == 'true'
+        timeout-minutes: 25
         env:
-          KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
-          ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
           DMG="build/Half-Life-Launcher-$HL_VERSION.dmg"
-          xcrun notarytool submit "$DMG" \
-            --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER" --wait --timeout 30m \
-            --output-format json | tee "$RUNNER_TEMP/notary-dmg.json"
-          STATUS="$(plutil -extract status raw "$RUNNER_TEMP/notary-dmg.json")"
-          if [ "$STATUS" != Accepted ]; then
-            ID="$(plutil -extract id raw "$RUNNER_TEMP/notary-dmg.json")"
-            xcrun notarytool log "$ID" --key "$NOTARY_KEY" --key-id "$KEY_ID" --issuer "$ISSUER"
-            exit 1
-          fi
-          xcrun stapler staple "$DMG"
+          scripts/notarize.sh "$DMG"
           spctl --assess --type open --context context:primary-signature -v "$DMG"
 
       - uses: actions/upload-artifact@v4
