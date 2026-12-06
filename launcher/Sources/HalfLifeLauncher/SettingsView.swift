@@ -8,7 +8,7 @@ struct SettingsView: View {
 		Form {
 			LabeledContent("Game files") {
 				VStack(alignment: .leading, spacing: 6) {
-					Text(model.assetsDirectory.path)
+					Text(model.assetsDirectory.displayPath)
 						.textSelection(.enabled)
 						.truncationMode(.middle)
 					HStack {
@@ -19,7 +19,7 @@ struct SettingsView: View {
 				}
 			}
 			LabeledContent("Project folder") {
-				Text(model.projectRoot?.path ?? "Not found")
+				Text(model.projectRoot?.displayPath ?? "Not found")
 					.textSelection(.enabled)
 					.foregroundStyle(model.projectRoot == nil ? .red : .primary)
 			}

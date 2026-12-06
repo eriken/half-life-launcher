@@ -124,7 +124,7 @@ struct GameDetailView: View {
 				StepRow(
 					title: "Game files",
 					detail: status.assetsInstalled
-						? "Installed in \(model.assetsDirectory.path)"
+						? "Installed in \(model.assetsDirectory.displayPath)"
 						: "Downloaded from Steam with your own account (app \(game.steamAppID)).",
 					done: status.assetsInstalled
 				) {

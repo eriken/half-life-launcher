@@ -2,6 +2,11 @@ import AppKit
 import Foundation
 import Observation
 
+extension URL {
+	/// The path with the home folder shown as ~, so the username isn't on screen.
+	var displayPath: String { (path as NSString).abbreviatingWithTildeInPath }
+}
+
 /// Owns paths, on-disk status and the scripts the launcher runs.
 @MainActor
 @Observable
@@ -228,11 +233,15 @@ final class LauncherModel {
 
 	private func appendLog(_ text: String) {
 		let clean = text.replacingOccurrences(of: "\u{1B}\\[[0-9;]*m", with: "", options: .regularExpression)
+			.replacingOccurrences(of: Self.homePath + "/", with: "~/")
 		log += clean
 		if log.count > Self.maxLogLength {
 			log = String(log.suffix(Self.maxLogLength))
 		}
 	}
+
+	/// Home folder path, shown as ~ in the log so the username isn't on screen.
+	private static let homePath = NSHomeDirectory()
 
 	private static func shellQuote(_ s: String) -> String {
 		"'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
