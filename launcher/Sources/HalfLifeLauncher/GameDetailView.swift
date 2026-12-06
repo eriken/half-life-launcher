@@ -9,11 +9,16 @@ struct GameDetailView: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 20) {
-			header
+			VStack(alignment: .leading, spacing: 14) {
+				header
+				HazardStripe()
+			}
 			steps
 			LogView()
 		}
 		.padding(24)
+		.tint(game.accent)
+		.background { Theme.background(accent: game.accent) }
 		.navigationTitle(game.title)
 	}
 
@@ -23,10 +28,14 @@ struct GameDetailView: View {
 				.font(.system(size: 34))
 				.foregroundStyle(.tint)
 				.frame(width: 56, height: 56)
-				.background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+				.background(.tint.opacity(0.14), in: RoundedRectangle(cornerRadius: 12))
+				.overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(.tint.opacity(0.35)))
 			VStack(alignment: .leading, spacing: 4) {
 				Text(game.title).font(.largeTitle.weight(.semibold))
 				Text("\(game.developer) · \(String(game.year))")
+					.font(.system(.callout, design: .monospaced))
+					.textCase(.uppercase)
+					.kerning(1)
 					.foregroundStyle(.secondary)
 			}
 			Spacer()
@@ -135,6 +144,7 @@ struct GameDetailView: View {
 				}
 			}
 		}
+		.groupBoxStyle(PanelStyle())
 	}
 
 	private var buildDetail: String {
@@ -161,7 +171,7 @@ private struct StepRow<Actions: View>: View {
 		HStack(spacing: 12) {
 			Image(systemName: done ? "checkmark.circle.fill" : "circle.dashed")
 				.font(.title2)
-				.foregroundStyle(done ? AnyShapeStyle(.green) : AnyShapeStyle(.secondary))
+				.foregroundStyle(done ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
 			VStack(alignment: .leading, spacing: 2) {
 				Text(title).font(.headline)
 				Text(detail)
@@ -184,7 +194,10 @@ struct LogView: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 6) {
 			HStack {
-				Text("Log").font(.headline)
+				Text("LOG")
+					.font(.system(.caption, design: .monospaced).weight(.semibold))
+					.kerning(2)
+					.foregroundStyle(.secondary)
 				Spacer()
 				if model.isBuilding {
 					Button("Cancel Build") { model.cancelBuild() }
@@ -196,13 +209,14 @@ struct LogView: View {
 				ScrollView {
 					Text(model.log.isEmpty ? "Build and game output appears here." : model.log)
 						.font(.system(.caption, design: .monospaced))
-						.foregroundStyle(model.log.isEmpty ? .secondary : .primary)
+						.foregroundStyle(Theme.terminalAmber.opacity(model.log.isEmpty ? 0.45 : 0.95))
 						.textSelection(.enabled)
 						.frame(maxWidth: .infinity, alignment: .leading)
 						.padding(8)
 					Color.clear.frame(height: 1).id("end")
 				}
-				.background(.background.secondary, in: RoundedRectangle(cornerRadius: 8))
+				.background(Theme.terminal, in: RoundedRectangle(cornerRadius: 8))
+				.overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.panelStroke))
 				.onChange(of: model.log) {
 					proxy.scrollTo("end", anchor: .bottom)
 				}

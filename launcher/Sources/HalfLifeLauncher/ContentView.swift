@@ -23,6 +23,7 @@ struct ContentView: View {
 			} else {
 				ContentUnavailableView("Select a game", systemImage: "gamecontroller")
 					.navigationSplitViewColumnWidth(min: 520, ideal: 640)
+					.background { Theme.background(accent: Theme.hazardOrange) }
 			}
 		}
 		.toolbar {
@@ -39,6 +40,8 @@ struct ContentView: View {
 				.help("Check game files and builds again")
 			}
 		}
+		.tint(Theme.hazardOrange)
+		.preferredColorScheme(.dark)
 		.alert("Something went wrong",
 		       isPresented: Binding(get: { model.lastError != nil }, set: { if !$0 { model.dismissError() } })) {
 			Button("OK") { model.dismissError() }
@@ -58,7 +61,7 @@ struct GameRow: View {
 			Image(systemName: game.symbol)
 				.font(.title3)
 				.frame(width: 26)
-				.foregroundStyle(.tint)
+				.foregroundStyle(game.accent)
 			VStack(alignment: .leading, spacing: 2) {
 				Text(game.title).font(.headline)
 				Text(subtitle)

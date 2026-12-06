@@ -30,6 +30,8 @@ struct LauncherApp: App {
 		Settings {
 			SettingsView()
 				.environment(model)
+				.tint(Theme.hazardOrange)
+				.preferredColorScheme(.dark)
 		}
 	}
 }
