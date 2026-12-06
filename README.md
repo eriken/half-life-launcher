@@ -4,6 +4,8 @@ Play Half-Life, Opposing Force and Blue Shift natively on Apple Silicon Macs wit
 open-source [Xash3D FWGS](https://github.com/FWGS/xash3d-fwgs) engine and
 [hlsdk-portable](https://github.com/FWGS/hlsdk-portable) game code.
 
+![The launcher with Half-Life selected](docs/screenshot.png)
+
 No game content is included: you download your own copies from Steam with SteamCMD,
 signing in to Steam yourself in Terminal.
 
